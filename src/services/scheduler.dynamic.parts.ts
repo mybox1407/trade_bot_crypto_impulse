@@ -1,14 +1,14 @@
 import {
-  MARKET_REFRESH_INTERVAL_MS,
-  TOP_MARKETS_LIMIT
-} from '../config/constants';
-
-import {
-  fetchTopLighterMarkets,
+  fetchFixedLighterMarkets,
   type LighterMarket,
   saveMarketsSnapshot,
   toTradingPair
 } from './lighterLiquidity';
+
+import {
+  startReferenceCandles,
+  stopReferenceCandles
+} from './marketContext1m';
 
 import {
   startMarketDataByMarket,
@@ -23,8 +23,6 @@ import {
 const MARKET_DATA_TIMEFRAME = '15m';
 
 let activeMarkets: LighterMarket[] = [];
-
-let marketRefreshInterval: NodeJS.Timeout | null = null;
 let refreshRunning = false;
 
 function hasPositionForPair(pair: string): boolean {
@@ -68,7 +66,7 @@ export async function refreshTopMarkets(): Promise<void> {
   if (refreshRunning) {
     console.warn(
       `[${new Date().toISOString()}] ` +
-        `Market refresh already running, skipping`
+        `Fixed market refresh already running, skipping`
     );
     return;
   }
@@ -78,15 +76,15 @@ export async function refreshTopMarkets(): Promise<void> {
   try {
     console.log(
       `[${new Date().toISOString()}] ` +
-        `Refreshing Lighter top-${TOP_MARKETS_LIMIT} markets...`
+        `Loading fixed Lighter markets...`
     );
 
     const nextMarkets =
-      await fetchTopLighterMarkets(TOP_MARKETS_LIMIT);
+      await fetchFixedLighterMarkets();
 
     if (nextMarkets.length === 0) {
       throw new Error(
-        'Lighter returned zero eligible markets'
+        'Lighter returned zero fixed markets'
       );
     }
 
@@ -158,7 +156,7 @@ export async function refreshTopMarkets(): Promise<void> {
 
     console.table(
       nextMarkets.map((market, index) => ({
-        rank: index + 1,
+        index: index + 1,
         symbol: market.symbol,
         marketId: market.marketId,
         volume24h: market.dailyQuoteTokenVolume,
@@ -173,26 +171,27 @@ export async function refreshTopMarkets(): Promise<void> {
 }
 
 export function startMarketRefresh(): void {
-  if (marketRefreshInterval) {
-    return;
-  }
-
-  marketRefreshInterval = setInterval(() => {
+  if (activeMarkets.length === 0) {
     void refreshTopMarkets().catch(error => {
       console.error(
         `[${new Date().toISOString()}] ` +
-          `Failed to refresh Lighter markets:`,
+          `Failed to load fixed Lighter markets:`,
         error
       );
     });
-  }, MARKET_REFRESH_INTERVAL_MS);
+  }
+
+  // Больше нет setInterval на 24 часа.
+  // Запускаем только 1m-свечи для индикаторов.
+  void startReferenceCandles().catch(error => {
+    console.error(
+      `[${new Date().toISOString()}] ` +
+        `Failed to start 1m reference candles:`,
+      error
+    );
+  });
 }
 
 export function stopMarketRefresh(): void {
-  if (!marketRefreshInterval) {
-    return;
-  }
-
-  clearInterval(marketRefreshInterval);
-  marketRefreshInterval = null;
+  stopReferenceCandles();
 }
