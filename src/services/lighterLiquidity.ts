@@ -1,6 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 
+import { FIXED_SYMBOLS } from '../config/constants';
+
 const LIGHTER_API_URL =
   process.env.LIGHTER_API_URL ??
   'https://mainnet.zklighter.elliot.ai';
@@ -44,72 +46,6 @@ interface ApiResponse {
   order_book_details?: ApiMarket[];
 }
 
-const NON_CRYPTO_SYMBOLS = new Set([
-  'SAMSUNG',
-  'KIOXIA',
-  'CTR',
-  'WTI',
-  'AXS',
-  'INTC',
-  'SPCX',
-  'PONS',
-  'URA',
-  'IWM',
-  'ROBO',
-  'MINIMAX',
-  'CASHCAT',
-  'META',
-  'BOT',
-  'BB',
-  'KRCOMP',
-  'EURUSD',
-  'GBPUSD',
-  'NZDUSD',
-  'US500',
-  'US100',
-  'XAU',
-  'XAG',
-  'BRENT',
-  'BRENTOIL',
-  'SKHYNIXUSD',
-  'SNDK',
-  'MSFT',
-  'NVDA',
-  'MU',
-  'QQQ',
-  'SPY',
-  'USELESS',
-  'STRC',
-  'AAPL',
-  'HOOD',
-  'ORCL',
-  'ANTHROPIC',
-  'SAMSUNGUSD',
-  'GOOGL',
-  'TSLA',
-  'NBIS',
-  'CRCL',
-  'CBRS',
-  'MSTR',
-  'SKHY',
-  'DRAM',
-  'SKR',
-  'PRL',
-  'SOXL',
-  'MRNA',
-  'AMZN',
-  'CC',
-  'COIN',
-  'AMD',
-  'PLTR',
-  'XTEN',
-  'SPX',
-  'CHIP',
-  'TAO',
-  'USDJPY',
-  'PAXG',
-]);
-
 function toNumber(
   value: string | number | undefined
 ): number {
@@ -151,15 +87,16 @@ function isEligibleMarket(
     return false;
   }
 
-  if (
-    NON_CRYPTO_SYMBOLS.has(
-      market.symbol.toUpperCase()
-    )
-  ) {
-    return false;
-  }
-
   return true;
+}
+
+function normalizeBaseSymbol(
+  symbol: string
+): string {
+  return symbol
+    .trim()
+    .toUpperCase()
+    .replace(/\/USDT$/, '');
 }
 
 export function normalizeSymbol(
@@ -301,15 +238,12 @@ export function validateOrderSize(
   };
 }
 
-export async function fetchTopLighterMarkets(
-  limit: number
+export async function fetchLighterMarketsBySymbols(
+  symbols: readonly string[]
 ): Promise<LighterMarket[]> {
-  if (
-    !Number.isInteger(limit) ||
-    limit <= 0
-  ) {
+  if (symbols.length === 0) {
     throw new Error(
-      `Invalid markets limit: ${limit}`
+      'Fixed symbols list is empty'
     );
   }
 
@@ -459,46 +393,53 @@ export async function fetchTopLighterMarkets(
       }
 
       return true;
-    })
-    .sort((a, b) => {
-      if (
-        b.dailyQuoteTokenVolume !==
-        a.dailyQuoteTokenVolume
-      ) {
-        return (
-          b.dailyQuoteTokenVolume -
-          a.dailyQuoteTokenVolume
-        );
-      }
+    });
 
-      if (
-        b.dailyTradesCount !==
-        a.dailyTradesCount
-      ) {
-        return (
-          b.dailyTradesCount -
-          a.dailyTradesCount
-        );
-      }
+  const bySymbol =
+    new Map<string, LighterMarket>();
 
-      return (
-        b.openInterest -
-        a.openInterest
-      );
-    })
-    .slice(0, limit);
+  for (const market of markets) {
+    const key = normalizeBaseSymbol(
+      market.symbol
+    );
+
+    bySymbol.set(key, market);
+    bySymbol.set(market.symbol, market);
+  }
+
+  const missing: string[] = [];
+  const selected: LighterMarket[] = [];
+
+  for (const input of symbols) {
+    const key = normalizeBaseSymbol(input);
+    const market = bySymbol.get(key);
+
+    if (!market) {
+      missing.push(input);
+      continue;
+    }
+
+    selected.push(market);
+  }
+
+  if (missing.length > 0) {
+    throw new Error(
+      `Fixed markets not found on Lighter: ` +
+      `${missing.join(', ')}`
+    );
+  }
 
   console.log(
     `[${new Date().toISOString()}] ` +
-      `Lighter markets: ` +
+      `Lighter fixed markets: ` +
       `total=${allMarkets.length}, ` +
       `eligible=${eligibleMarkets.length}, ` +
-      `selected=${markets.length}`
+      `selected=${selected.length}`
   );
 
   console.table(
-    markets.map((market, index) => ({
-      rank: index + 1,
+    selected.map((market, index) => ({
+      index: index + 1,
       symbol: market.symbol,
       marketId: market.marketId,
       volume24h:
@@ -510,11 +451,11 @@ export async function fetchTopLighterMarkets(
     }))
   );
 
-  // Логирование decimals для каждого рынка
   console.log(
     `[${new Date().toISOString()}] Market decimals details:`
   );
-  for (const market of markets) {
+
+  for (const market of selected) {
     console.log(
       `[${new Date().toISOString()}] ` +
         `Market ${market.symbol} ` +
@@ -526,7 +467,11 @@ export async function fetchTopLighterMarkets(
     );
   }
 
-  return markets;
+  return selected;
+}
+
+export async function fetchFixedLighterMarkets(): Promise<LighterMarket[]> {
+  return fetchLighterMarketsBySymbols(FIXED_SYMBOLS);
 }
 
 export async function saveMarketsSnapshot(
@@ -542,7 +487,7 @@ export async function saveMarketsSnapshot(
   };
 
   await writeFile(
-    'runtime/lighter-top-markets.json',
+    'runtime/lighter-fixed-markets.json',
     JSON.stringify(snapshot, null, 2),
     'utf8'
   );
