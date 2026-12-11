@@ -239,7 +239,10 @@ export function validateOrderSize(
 }
 
 export async function fetchLighterMarketsBySymbols(
-  symbols: readonly string[]
+  symbols: readonly string[],
+  options?: {
+    allowMissing?: boolean;
+  }
 ): Promise<LighterMarket[]> {
   if (symbols.length === 0) {
     throw new Error(
@@ -423,15 +426,23 @@ export async function fetchLighterMarketsBySymbols(
   }
 
   if (missing.length > 0) {
-    throw new Error(
-      `Fixed markets not found on Lighter: ` +
-      `${missing.join(', ')}`
+    if (!options?.allowMissing) {
+      throw new Error(
+        `Fixed markets not found on Lighter: ` +
+          `${missing.join(', ')}`
+      );
+    }
+
+    console.warn(
+      `[${new Date().toISOString()}] ` +
+        `Reference markets missing on Lighter: ` +
+        `${missing.join(', ')}`
     );
   }
 
   console.log(
     `[${new Date().toISOString()}] ` +
-      `Lighter fixed markets: ` +
+      `Lighter markets: ` +
       `total=${allMarkets.length}, ` +
       `eligible=${eligibleMarkets.length}, ` +
       `selected=${selected.length}`
