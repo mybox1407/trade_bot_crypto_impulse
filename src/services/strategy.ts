@@ -25,10 +25,13 @@ export const FLOW_MIN_DIRECTIONAL_MOVE_ATR = 0.0;
 // Но не входим, если цена уже ушла слишком далеко.
 export const FLOW_MAX_CHASE_ATR = 0.30;
 
-// Короткие SL/TP для быстрого импульсного входа.
+// Конечные SL/TP в ATR по сторонам.
 // ATR по-прежнему берётся с текущего 15m таймфрейма.
-export const FLOW_STOP_ATR_MULTIPLIER = 0.5;
-export const FLOW_TAKE_PROFIT_ATR_MULTIPLIER = 0.8;
+export const FLOW_SHORT_STOP_ATR_MULTIPLIER = 3.0;
+export const FLOW_SHORT_TAKE_PROFIT_ATR_MULTIPLIER = 2.5;
+
+export const FLOW_LONG_STOP_ATR_MULTIPLIER = 1.0;
+export const FLOW_LONG_TAKE_PROFIT_ATR_MULTIPLIER = 2.0;
 
 // Для baseline из 60 секундных корзин требуется минимум 30 активных.
 export const FLOW_MIN_BASELINE_BUCKETS = 30;
@@ -92,8 +95,10 @@ export interface TradeFlowConfig {
   minImbalance: number;
   minDirectionalMoveAtr: number;
   maxChaseAtr: number;
-  stopAtrMultiplier: number;
-  takeProfitAtrMultiplier: number;
+  shortStopAtrMultiplier: number;
+  shortTakeProfitAtrMultiplier: number;
+  longStopAtrMultiplier: number;
+  longTakeProfitAtrMultiplier: number;
   minBaselineBuckets: number;
   maxTradeAgeMs: number;
   excludeLiquidations: boolean;
@@ -110,8 +115,14 @@ export const DEFAULT_TRADE_FLOW_CONFIG: TradeFlowConfig = {
   minImbalance: FLOW_MIN_IMBALANCE,
   minDirectionalMoveAtr: FLOW_MIN_DIRECTIONAL_MOVE_ATR,
   maxChaseAtr: FLOW_MAX_CHASE_ATR,
-  stopAtrMultiplier: FLOW_STOP_ATR_MULTIPLIER,
-  takeProfitAtrMultiplier: FLOW_TAKE_PROFIT_ATR_MULTIPLIER,
+  shortStopAtrMultiplier:
+    FLOW_SHORT_STOP_ATR_MULTIPLIER,
+  shortTakeProfitAtrMultiplier:
+    FLOW_SHORT_TAKE_PROFIT_ATR_MULTIPLIER,
+  longStopAtrMultiplier:
+    FLOW_LONG_STOP_ATR_MULTIPLIER,
+  longTakeProfitAtrMultiplier:
+    FLOW_LONG_TAKE_PROFIT_ATR_MULTIPLIER,
   minBaselineBuckets: FLOW_MIN_BASELINE_BUCKETS,
   maxTradeAgeMs: FLOW_MAX_TRADE_AGE_MS,
   excludeLiquidations: FLOW_EXCLUDE_LIQUIDATIONS,
@@ -684,11 +695,21 @@ export function analyzeTradeFlow(
     );
   }
 
+  const stopAtrMultiplier =
+    side === 'short'
+      ? config.shortStopAtrMultiplier
+      : config.longStopAtrMultiplier;
+
+  const takeProfitAtrMultiplier =
+    side === 'short'
+      ? config.shortTakeProfitAtrMultiplier
+      : config.longTakeProfitAtrMultiplier;
+
   const stopDistance =
-    atr * config.stopAtrMultiplier;
+    atr * stopAtrMultiplier;
 
   const targetDistance =
-    atr * config.takeProfitAtrMultiplier;
+    atr * takeProfitAtrMultiplier;
 
   const stopLossPrice =
     side === 'long'
