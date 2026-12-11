@@ -7,10 +7,6 @@
  */
 
 import {
-  POSITION_CHECK_INTERVAL_MS
-} from '../config/constants';
-
-import {
   runTradeFlowOnce
 } from './botRunner';
 
@@ -93,6 +89,8 @@ const PAPER_TRADING =
 const SIGNAL_LOCK_MS = 15 * 60_000;
 const PENDING_OPENING_TTL_MS = 30 * 60_000;
 const MAX_TRADE_EVENT_AGE_MS = 10_000;
+
+const POSITION_CHECK_INTERVAL_MS = 3_000;
 
 let executionService: ExecutionService;
 let signerClient: SignerClient | null = null;
