@@ -1,10 +1,12 @@
-export const SIGNAL_CHECK_INTERVAL_MS =
-  5 * 60 * 1000;
+// Торговый список: только эти 11 тикеров.
+export const FIXED_SYMBOLS = [
+  "AAVE", "BTC", "ETH", "GRAM", "HYPE", "LIT",
+  "NEAR", "SOL", "VVV", "XRP", "ZEC"
+] as const;
 
-export const POSITION_CHECK_INTERVAL_MS =
-  3 * 1000;
-
-export const TOP_MARKETS_LIMIT = 30;
-
-export const MARKET_REFRESH_INTERVAL_MS =
-  24 * 60 * 60 * 1000;
+// Корзина только для basket_up_12h. По ней не торгуем.
+export const BASKET_SYMBOLS = [
+  "AAVE", "BTC", "ETH", "HYPE", "LIT",
+  "NATGAS", "OPENAI", "NEAR", "SHEIN", "SOL",
+  "SUI", "WLD", "XMR", "XRP", "ZEC"
+] as const;
