@@ -23,13 +23,6 @@ const REFRESH_INTERVAL_MS = 60_000;
 const ADX_PERIOD = 10;
 const ATR_PERIOD = 14;
 
-const REFERENCE_SYMBOLS = Array.from(
-  new Set<string>([
-    ...FIXED_SYMBOLS,
-    ...BASKET_SYMBOLS
-  ])
-);
-
 export interface ReferenceFeatures {
   atrPct: number | null;
   minusDi: number | null;
@@ -205,10 +198,29 @@ export async function startReferenceCandles(): Promise<void> {
   started = true;
 
   try {
-    referenceMarkets =
+    const fixedMarkets =
       await fetchLighterMarketsBySymbols(
-        REFERENCE_SYMBOLS
+        FIXED_SYMBOLS
       );
+
+    const basketMarkets =
+      await fetchLighterMarketsBySymbols(
+        BASKET_SYMBOLS,
+        { allowMissing: true }
+      );
+
+    const byMarketId =
+      new Map<number, LighterMarket>();
+
+    for (const market of [
+      ...fixedMarkets,
+      ...basketMarkets
+    ]) {
+      byMarketId.set(market.marketId, market);
+    }
+
+    referenceMarkets =
+      Array.from(byMarketId.values());
 
     await Promise.all(
       referenceMarkets.map(market =>
