@@ -1,0 +1,203 @@
+import {
+  getBasketUp12h,
+  getBtcEfficiencyRatio24h,
+  getReferenceFeatures
+} from './marketContext1m';
+
+import type {
+  TradeFlowIndicators,
+  TradeFlowResult
+} from './strategy';
+
+const SHORT_VM_MIN = 5.3;
+const SHORT_GAP_MAX_SECONDS = 4_000;
+const SHORT_BTC_ER_MIN = 0.1062;
+const SHORT_BASELINE_MAX = 4_146.2349;
+const SHORT_MINUS_DI_MAX = 32.9308;
+const SHORT_BUCKETS_MIN = 31;
+
+const LONG_ATR_PCT_MIN = 1.4;
+const LONG_BASKET_UP_MIN = 0.0;
+const LONG_BASKET_UP_MAX = 0.15;
+const LONG_TRADES_MIN = 8;
+
+const lastReadySignalAt =
+  new Map<string, number>();
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function blockedResult(
+  result: TradeFlowResult,
+  reason: string,
+  indicators: TradeFlowIndicators
+): TradeFlowResult {
+  return {
+    ...result,
+    ready: false,
+    buy: false,
+    sell: false,
+    side: 'none',
+    takeProfitPrice: null,
+    stopLossPrice: null,
+    skipReason: `Entry filter blocked: ${reason}`,
+    indicators
+  };
+}
+
+export function applyEntryFilters(
+  result: TradeFlowResult
+): TradeFlowResult {
+  if (!result.ready || result.side === 'none') {
+    return result;
+  }
+
+  const symbolKey = result.symbol.trim().toUpperCase();
+  const previousSignalAt =
+    lastReadySignalAt.get(symbolKey);
+
+  const gapSeconds =
+    previousSignalAt == null
+      ? null
+      : (result.signalTime - previousSignalAt) / 1_000;
+
+  lastReadySignalAt.set(symbolKey, result.signalTime);
+
+  const features = getReferenceFeatures(result.symbol);
+  const btcEr24h = getBtcEfficiencyRatio24h();
+  const basketUp12h = getBasketUp12h();
+
+  const atr14Pct = features?.atrPct ?? null;
+  const regimeMinusDi = features?.minusDi ?? null;
+
+  const enriched = {
+    ...result.indicators,
+    gapSeconds,
+    atr14Pct,
+    regimeMinusDi,
+    btcEr24h,
+    basketUp12h
+  };
+
+  const indicators = enriched as TradeFlowIndicators;
+
+  if (result.side === 'short') {
+    if (
+      !isFiniteNumber(result.indicators.volumeMultiple) ||
+      result.indicators.volumeMultiple < SHORT_VM_MIN
+    ) {
+      return blockedResult(
+        result,
+        `SHORT vm < ${SHORT_VM_MIN}`,
+        indicators
+      );
+    }
+
+    if (
+      gapSeconds == null ||
+      gapSeconds > SHORT_GAP_MAX_SECONDS
+    ) {
+      return blockedResult(
+        result,
+        `SHORT gap_seconds > ${SHORT_GAP_MAX_SECONDS} или нет истории сигнала`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(btcEr24h) ||
+      btcEr24h < SHORT_BTC_ER_MIN
+    ) {
+      return blockedResult(
+        result,
+        `SHORT btc_er_24h < ${SHORT_BTC_ER_MIN}`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(
+        result.indicators.baselineVolumePerWindow
+      ) ||
+      result.indicators.baselineVolumePerWindow >
+        SHORT_BASELINE_MAX
+    ) {
+      return blockedResult(
+        result,
+        `SHORT baseline > ${SHORT_BASELINE_MAX}`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(regimeMinusDi) ||
+      regimeMinusDi > SHORT_MINUS_DI_MAX
+    ) {
+      return blockedResult(
+        result,
+        `SHORT regime_minus_di > ${SHORT_MINUS_DI_MAX}`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(
+        result.indicators.baselineNonEmptyBuckets
+      ) ||
+      result.indicators.baselineNonEmptyBuckets <
+        SHORT_BUCKETS_MIN
+    ) {
+      return blockedResult(
+        result,
+        `SHORT buckets < ${SHORT_BUCKETS_MIN}`,
+        indicators
+      );
+    }
+  }
+
+  if (result.side === 'long') {
+    if (
+      !isFiniteNumber(atr14Pct) ||
+      atr14Pct < LONG_ATR_PCT_MIN
+    ) {
+      return blockedResult(
+        result,
+        `LONG atr_14_pct < ${LONG_ATR_PCT_MIN}`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(basketUp12h) ||
+      !(basketUp12h > LONG_BASKET_UP_MIN) ||
+      basketUp12h > LONG_BASKET_UP_MAX
+    ) {
+      return blockedResult(
+        result,
+        `LONG basket_up_12h вне диапазона ` +
+          `(${LONG_BASKET_UP_MIN}, ${LONG_BASKET_UP_MAX}]`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(
+        result.indicators.windowTradeCount
+      ) ||
+      result.indicators.windowTradeCount <
+        LONG_TRADES_MIN
+    ) {
+      return blockedResult(
+        result,
+        `LONG trades < ${LONG_TRADES_MIN}`,
+        indicators
+      );
+    }
+  }
+
+  return {
+    ...result,
+    indicators
+  };
+}
