@@ -17,10 +17,12 @@ const LIGHTER_API_URL =
 const ONE_MINUTE_SECONDS = 60;
 const ONE_HOUR_SECONDS = 3_600;
 
-const MAX_1M_CANDLES = 3_000;
+const MAX_1M_CANDLES = 2_200;
 const FETCH_CHUNK_SIZE = 500;
-const MAX_FETCH_PAGES = 8;
-const INITIAL_LOAD_CONCURRENCY = 4;
+const MAX_FETCH_PAGES = 6;
+const REQUEST_DELAY_MS = 250;
+const REFRESH_DELAY_MS = 100;
+const MAX_429_RETRIES = 5;
 const REFRESH_INTERVAL_MS = 60_000;
 
 const ADX_PERIOD = 10;
@@ -57,6 +59,10 @@ let basketCache:
 let referenceMarkets: LighterMarket[] = [];
 let refreshTimer: NodeJS.Timeout | null = null;
 let started = false;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 function normalizeKey(symbol: string): string {
   return symbol.trim().toUpperCase().replace(/\/USDT$/, '');
@@ -104,49 +110,60 @@ async function fetch1mCandles(
     count_back: String(countBack)
   });
 
-  const response = await fetch(
-    `${LIGHTER_API_URL}/api/v1/candles?${params.toString()}`
+  const url =
+    `${LIGHTER_API_URL}/api/v1/candles?${params.toString()}`;
+
+  for (let attempt = 1; attempt <= MAX_429_RETRIES; attempt += 1) {
+    const response = await fetch(url);
+    const body = await response.text();
+
+    if (response.status === 429 && attempt < MAX_429_RETRIES) {
+      await sleep(1_500 * attempt);
+      continue;
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        `Lighter 1m candles HTTP ${response.status}: ${body}`
+      );
+    }
+
+    const data = JSON.parse(body) as {
+      code: number;
+      message?: string;
+      c?: Array<{
+        t: number;
+        o: number;
+        h: number;
+        l: number;
+        c: number;
+        v: number;
+      }>;
+    };
+
+    if (data.code !== 200) {
+      throw new Error(
+        `Lighter 1m candles API error ${data.code}: ` +
+          `${data.message ?? 'unknown error'}`
+      );
+    }
+
+    return (data.c ?? [])
+      .map(normalizeCandle)
+      .filter(candle =>
+        Number.isFinite(candle.time) &&
+        Number.isFinite(candle.open) &&
+        Number.isFinite(candle.high) &&
+        Number.isFinite(candle.low) &&
+        Number.isFinite(candle.close) &&
+        Number.isFinite(candle.volume)
+      )
+      .sort((a, b) => a.time - b.time);
+  }
+
+  throw new Error(
+    `Lighter 1m candles HTTP 429 after ${MAX_429_RETRIES} retries`
   );
-
-  const body = await response.text();
-
-  if (!response.ok) {
-    throw new Error(
-      `Lighter 1m candles HTTP ${response.status}: ${body}`
-    );
-  }
-
-  const data = JSON.parse(body) as {
-    code: number;
-    message?: string;
-    c?: Array<{
-      t: number;
-      o: number;
-      h: number;
-      l: number;
-      c: number;
-      v: number;
-    }>;
-  };
-
-  if (data.code !== 200) {
-    throw new Error(
-      `Lighter 1m candles API error ${data.code}: ` +
-        `${data.message ?? 'unknown error'}`
-    );
-  }
-
-  return (data.c ?? [])
-    .map(normalizeCandle)
-    .filter(candle =>
-      Number.isFinite(candle.time) &&
-      Number.isFinite(candle.open) &&
-      Number.isFinite(candle.high) &&
-      Number.isFinite(candle.low) &&
-      Number.isFinite(candle.close) &&
-      Number.isFinite(candle.volume)
-    )
-    .sort((a, b) => a.time - b.time);
 }
 
 async function loadSymbolCandles(
@@ -160,6 +177,10 @@ async function loadSymbolCandles(
     let endTimestamp = Math.floor(Date.now() / 1_000);
 
     for (let page = 0; page < MAX_FETCH_PAGES; page += 1) {
+      if (page > 0) {
+        await sleep(REQUEST_DELAY_MS);
+      }
+
       const incoming = await fetch1mCandles(
         market.marketId,
         FETCH_CHUNK_SIZE,
@@ -225,11 +246,19 @@ async function loadSymbolCandles(
 }
 
 async function refreshReferenceCandles(): Promise<void> {
-  await Promise.allSettled(
-    referenceMarkets.map(market =>
-      loadSymbolCandles(market, false)
-    )
-  );
+  for (const market of referenceMarkets) {
+    try {
+      await loadSymbolCandles(market, false);
+    } catch (error) {
+      console.error(
+        `[${new Date().toISOString()}] ` +
+          `Failed to refresh 1m candles for ${market.symbol}:`,
+        error
+      );
+    }
+
+    await sleep(REFRESH_DELAY_MS);
+  }
 }
 
 export async function startReferenceCandles(): Promise<void> {
@@ -264,21 +293,9 @@ export async function startReferenceCandles(): Promise<void> {
     referenceMarkets =
       Array.from(byMarketId.values());
 
-    for (
-      let i = 0;
-      i < referenceMarkets.length;
-      i += INITIAL_LOAD_CONCURRENCY
-    ) {
-      const batch = referenceMarkets.slice(
-        i,
-        i + INITIAL_LOAD_CONCURRENCY
-      );
-
-      await Promise.all(
-        batch.map(market =>
-          loadSymbolCandles(market, true)
-        )
-      );
+    for (const market of referenceMarkets) {
+      await loadSymbolCandles(market, true);
+      await sleep(REQUEST_DELAY_MS);
     }
 
     const loaded = referenceMarkets.map(market => {
