@@ -18,6 +18,9 @@ const ONE_MINUTE_SECONDS = 60;
 const ONE_HOUR_SECONDS = 3_600;
 
 const MAX_1M_CANDLES = 3_000;
+const FETCH_CHUNK_SIZE = 500;
+const MAX_FETCH_PAGES = 8;
+const INITIAL_LOAD_CONCURRENCY = 4;
 const REFRESH_INTERVAL_MS = 60_000;
 
 const ADX_PERIOD = 10;
@@ -85,17 +88,19 @@ function normalizeCandle(raw: {
 
 async function fetch1mCandles(
   marketId: number,
-  countBack: number
+  countBack: number,
+  endTimestamp?: number
 ): Promise<Candle[]> {
-  const now = Math.floor(Date.now() / 1_000);
+  const end =
+    endTimestamp ?? Math.floor(Date.now() / 1_000);
   const startTimestamp =
-    now - countBack * ONE_MINUTE_SECONDS;
+    end - countBack * ONE_MINUTE_SECONDS;
 
   const params = new URLSearchParams({
     market_id: String(marketId),
     resolution: '1m',
     start_timestamp: String(startTimestamp),
-    end_timestamp: String(now),
+    end_timestamp: String(end),
     count_back: String(countBack)
   });
 
@@ -148,21 +153,58 @@ async function loadSymbolCandles(
   market: LighterMarket,
   full: boolean
 ): Promise<void> {
-  const incoming = await fetch1mCandles(
-    market.marketId,
-    full ? MAX_1M_CANDLES : 10
-  );
-
   const key = normalizeKey(market.symbol);
 
   if (full) {
-    candlesBySymbol.set(
-      key,
-      incoming.slice(-MAX_1M_CANDLES)
-    );
+    const merged = new Map<number, Candle>();
+    let endTimestamp = Math.floor(Date.now() / 1_000);
 
+    for (let page = 0; page < MAX_FETCH_PAGES; page += 1) {
+      const incoming = await fetch1mCandles(
+        market.marketId,
+        FETCH_CHUNK_SIZE,
+        endTimestamp
+      );
+
+      if (incoming.length === 0) {
+        break;
+      }
+
+      const beforeSize = merged.size;
+
+      for (const candle of incoming) {
+        merged.set(candle.time, candle);
+      }
+
+      if (
+        merged.size >= MAX_1M_CANDLES ||
+        merged.size === beforeSize
+      ) {
+        break;
+      }
+
+      const oldestTime = incoming[0].time;
+      const nextEnd = oldestTime - ONE_MINUTE_SECONDS;
+
+      if (nextEnd >= endTimestamp) {
+        break;
+      }
+
+      endTimestamp = nextEnd;
+    }
+
+    const result = Array.from(merged.values())
+      .sort((a, b) => a.time - b.time)
+      .slice(-MAX_1M_CANDLES);
+
+    candlesBySymbol.set(key, result);
     return;
   }
+
+  const incoming = await fetch1mCandles(
+    market.marketId,
+    10
+  );
 
   const existing = candlesBySymbol.get(key) ?? [];
   const merged = new Map<number, Candle>();
@@ -222,11 +264,22 @@ export async function startReferenceCandles(): Promise<void> {
     referenceMarkets =
       Array.from(byMarketId.values());
 
-    await Promise.all(
-      referenceMarkets.map(market =>
-        loadSymbolCandles(market, true)
-      )
-    );
+    for (
+      let i = 0;
+      i < referenceMarkets.length;
+      i += INITIAL_LOAD_CONCURRENCY
+    ) {
+      const batch = referenceMarkets.slice(
+        i,
+        i + INITIAL_LOAD_CONCURRENCY
+      );
+
+      await Promise.all(
+        batch.map(market =>
+          loadSymbolCandles(market, true)
+        )
+      );
+    }
 
     const loaded = referenceMarkets.map(market => {
       const key = normalizeKey(market.symbol);
@@ -258,6 +311,13 @@ export async function startReferenceCandles(): Promise<void> {
         '1m reference candles loaded zero candles'
       );
     }
+
+    console.log(
+      `[${new Date().toISOString()}] ` +
+        `1m initial indicators: ` +
+        `btcEr24h=${getBtcEfficiencyRatio24h()}, ` +
+        `basketUp12h=${getBasketUp12h()}`
+    );
 
     refreshTimer = setInterval(() => {
       void refreshReferenceCandles().catch(error => {
