@@ -323,6 +323,55 @@ export async function startReferenceCandles(): Promise<void> {
 
     console.table(loaded);
 
+    const loadedSymbols = new Set(
+      loaded.map(item => normalizeKey(item.symbol))
+    );
+
+    const missingBasketSymbols = BASKET_SYMBOLS
+      .map(normalizeKey)
+      .filter(symbol => !loadedSymbols.has(symbol));
+
+    if (missingBasketSymbols.length > 0) {
+      throw new Error(
+        `Basket symbols missing from Lighter markets: ` +
+          `${missingBasketSymbols.join(', ')}`
+      );
+    }
+
+    const basketDiagnostics = BASKET_SYMBOLS.map(symbol => {
+      const key = normalizeKey(symbol);
+      const candles = candlesBySymbol.get(key) ?? [];
+      const hours = aggregateCompletedHours(candles);
+      const features = getReferenceFeatures(symbol);
+
+      return {
+        symbol,
+        candles: candles.length,
+        hours: hours.length,
+        up12: features?.up12 ?? null,
+        atrPct: features?.atrPct ?? null,
+        minusDi: features?.minusDi ?? null,
+        er24: features?.er24 ?? null
+      };
+    });
+
+    console.table(basketDiagnostics);
+
+    const basketMissingFeatures = basketDiagnostics
+      .filter(item =>
+        item.up12 == null ||
+        item.atrPct == null ||
+        item.minusDi == null
+      )
+      .map(item => item.symbol);
+
+    if (basketMissingFeatures.length > 0) {
+      throw new Error(
+        `Basket symbols missing features: ` +
+          `${basketMissingFeatures.join(', ')}`
+      );
+    }
+
     if (loaded.every(item => item.candles === 0)) {
       throw new Error(
         '1m reference candles loaded zero candles'
@@ -673,16 +722,23 @@ export function getBasketUp12h(): number | null {
   }
 
   const values: number[] = [];
+  const missing: string[] = [];
 
   for (const symbol of BASKET_SYMBOLS) {
     const value = getReferenceFeatures(symbol)?.up12;
 
     if (value == null || !Number.isFinite(value)) {
-      basketCache = { hourKey, value: null };
-      return null;
+      missing.push(symbol);
+      continue;
     }
 
     values.push(value);
+  }
+
+  if (missing.length > 0) {
+    throw new Error(
+      `basketUp12h missing up12 for: ${missing.join(', ')}`
+    );
   }
 
   const result =
