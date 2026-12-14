@@ -228,6 +228,37 @@ export async function startReferenceCandles(): Promise<void> {
       )
     );
 
+    const loaded = referenceMarkets.map(market => {
+      const key = normalizeKey(market.symbol);
+      const candles = candlesBySymbol.get(key) ?? [];
+      const hours = aggregateCompletedHours(candles);
+
+      return {
+        symbol: market.symbol,
+        marketId: market.marketId,
+        candles: candles.length,
+        hours: hours.length,
+        first: candles[0]?.time
+          ? new Date(
+              candles[0].time * 1_000
+            ).toISOString()
+          : null,
+        last: candles[candles.length - 1]?.time
+          ? new Date(
+              candles[candles.length - 1].time * 1_000
+            ).toISOString()
+          : null
+      };
+    });
+
+    console.table(loaded);
+
+    if (loaded.every(item => item.candles === 0)) {
+      throw new Error(
+        '1m reference candles loaded zero candles'
+      );
+    }
+
     refreshTimer = setInterval(() => {
       void refreshReferenceCandles().catch(error => {
         console.error(
