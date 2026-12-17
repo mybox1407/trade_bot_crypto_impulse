@@ -14,7 +14,9 @@ const SHORT_GAP_MAX_SECONDS = 4_000;
 const SHORT_BTC_ER_MIN = 0.1062;
 const SHORT_BASELINE_MAX = 4_146.2349;
 const SHORT_MINUS_DI_MAX = 32.9308;
-const SHORT_BUCKETS_MIN = 31;
+const SHORT_BUCKETS_MIN = 32;
+const SHORT_STOP_PCT_MAX = 3.0;
+const SHORT_LARGE_TRADE_SHARE_MIN = 0.65;
 
 const LONG_ATR_PCT_MIN = 1.4;
 const LONG_BASKET_UP_MIN = 0.0;
@@ -151,6 +153,37 @@ export function applyEntryFilters(
       return blockedResult(
         result,
         `SHORT buckets < ${SHORT_BUCKETS_MIN}`,
+        indicators
+      );
+    }
+
+    const stopPct =
+      result.stopLossPrice != null && result.price > 0
+        ? (Math.abs(result.stopLossPrice - result.price) /
+            result.price) *
+          100
+        : null;
+
+    if (
+      !isFiniteNumber(stopPct) ||
+      stopPct > SHORT_STOP_PCT_MAX
+    ) {
+      return blockedResult(
+        result,
+        `SHORT stop_pct > ${SHORT_STOP_PCT_MAX}` +
+          ` (${stopPct == null ? 'n/a' : stopPct.toFixed(2)}%)`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(result.indicators.largeTradeShare) ||
+      result.indicators.largeTradeShare <
+        SHORT_LARGE_TRADE_SHARE_MIN
+    ) {
+      return blockedResult(
+        result,
+        `SHORT large_trade_share < ${SHORT_LARGE_TRADE_SHARE_MIN}`,
         indicators
       );
     }
