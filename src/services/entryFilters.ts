@@ -30,6 +30,10 @@ const LONG_TREND_BASKET_MIN = 0.90;
 const LONG_TREND_ATR_MIN = 1.50;
 const LONG_TREND_TRADES_MIN = 6;
 
+// SL/TP трендового лонга — как у шорта (15m ATR)
+const LONG_TREND_STOP_ATR_MULT = 3.0;
+const LONG_TREND_TAKE_PROFIT_ATR_MULT = 2.5;
+
 const lastReadySignalAt =
   new Map<string, number>();
 
@@ -223,6 +227,7 @@ export function applyEntryFilters(
   // Независимая ветка трендового лонга.
   // Срабатывает только при высоком basket и живом ATR,
   // старый лонг на дне не затрагивает.
+  // SL/TP и потолок стопа — как у шорта (15m ATR).
   if (result.side === 'long') {
     const basketOk =
       isFiniteNumber(basketUp12h) &&
@@ -265,11 +270,48 @@ export function applyEntryFilters(
         );
       }
 
-      if (atrOk && tradesOk) {
+      const atrAbs =
+        result.stopLossPrice != null && result.price > 0
+          ? result.price - result.stopLossPrice
+          : null;
+
+      const trendStopPct =
+        isFiniteNumber(atrAbs) && result.price > 0
+          ? ((atrAbs * LONG_TREND_STOP_ATR_MULT) /
+              result.price) *
+            100
+          : null;
+
+      if (
+        atrOk &&
+        tradesOk &&
+        isFiniteNumber(atrAbs) &&
+        atrAbs > 0 &&
+        isFiniteNumber(trendStopPct) &&
+        trendStopPct <= SHORT_STOP_PCT_MAX
+      ) {
         return {
           ...result,
+          stopLossPrice:
+            result.price -
+            atrAbs * LONG_TREND_STOP_ATR_MULT,
+          takeProfitPrice:
+            result.price +
+            atrAbs * LONG_TREND_TAKE_PROFIT_ATR_MULT,
           indicators
         };
+      }
+
+      if (
+        isFiniteNumber(trendStopPct) &&
+        trendStopPct > SHORT_STOP_PCT_MAX
+      ) {
+        return blockedResult(
+          result,
+          `LONG trend stop_pct > ${SHORT_STOP_PCT_MAX}` +
+            ` (${trendStopPct.toFixed(2)}%)`,
+          indicators
+        );
       }
     }
   }
