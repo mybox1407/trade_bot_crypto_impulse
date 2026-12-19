@@ -25,6 +25,11 @@ const LONG_BASKET_UP_MIN = 0.0;
 const LONG_BASKET_UP_MAX = 0.15;
 const LONG_TRADES_MIN = 8;
 
+// Трендовый лонг — независимая ветка
+const LONG_TREND_BASKET_MIN = 0.90;
+const LONG_TREND_ATR_MIN = 1.50;
+const LONG_TREND_TRADES_MIN = 6;
+
 const lastReadySignalAt =
   new Map<string, number>();
 
@@ -212,6 +217,60 @@ export function applyEntryFilters(
           ` (${basketUp12h == null ? 'n/a' : basketUp12h.toFixed(3)})`,
         indicators
       );
+    }
+  }
+
+  // Независимая ветка трендового лонга.
+  // Срабатывает только при высоком basket и живом ATR,
+  // старый лонг на дне не затрагивает.
+  if (result.side === 'long') {
+    const basketOk =
+      isFiniteNumber(basketUp12h) &&
+      basketUp12h >= LONG_TREND_BASKET_MIN;
+
+    const atrOk =
+      isFiniteNumber(atr14Pct) &&
+      atr14Pct >= LONG_TREND_ATR_MIN;
+
+    const tradesOk =
+      isFiniteNumber(result.indicators.windowTradeCount) &&
+      result.indicators.windowTradeCount >=
+        LONG_TREND_TRADES_MIN;
+
+    if (basketOk) {
+      if (process.env.LONG_TREND_SHADOW === '1') {
+        console.info(
+          '[shadow_trend_long]',
+          JSON.stringify({
+            symbol: result.symbol,
+            basketUp12h,
+            atr14Pct,
+            wtc: result.indicators.windowTradeCount,
+            volumeMultiple:
+              result.indicators.volumeMultiple ?? null,
+            btcEr24h,
+            entryPrice: result.price,
+            signalTime: result.signalTime,
+            passAtr: atrOk,
+            passTrades: tradesOk
+          })
+        );
+
+        return blockedResult(
+          result,
+          `LONG trend shadow basket=${basketUp12h?.toFixed(3)}` +
+            ` atr=${atr14Pct == null ? 'n/a' : atr14Pct.toFixed(2)}` +
+            ` wtc=${result.indicators.windowTradeCount ?? 'n/a'}`,
+          indicators
+        );
+      }
+
+      if (atrOk && tradesOk) {
+        return {
+          ...result,
+          indicators
+        };
+      }
     }
   }
 
