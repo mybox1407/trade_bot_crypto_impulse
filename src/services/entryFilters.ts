@@ -17,6 +17,8 @@ const SHORT_MINUS_DI_MAX = 32.9308;
 const SHORT_BUCKETS_MIN = 32;
 const SHORT_STOP_PCT_MAX = 3.0;
 const SHORT_LARGE_TRADE_SHARE_MIN = 0.65;
+const SHORT_BASKET_UP_MIN = 0.25;
+const SHORT_BASKET_UP_MAX = 0.90;
 
 const LONG_ATR_PCT_MIN = 1.4;
 const LONG_BASKET_UP_MIN = 0.0;
@@ -184,6 +186,30 @@ export function applyEntryFilters(
       return blockedResult(
         result,
         `SHORT large_trade_share < ${SHORT_LARGE_TRADE_SHARE_MIN}`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(basketUp12h) ||
+      basketUp12h <= SHORT_BASKET_UP_MIN
+    ) {
+      return blockedResult(
+        result,
+        `SHORT basket_up_12h <= ${SHORT_BASKET_UP_MIN}` +
+          ` (${basketUp12h == null ? 'n/a' : basketUp12h.toFixed(3)})`,
+        indicators
+      );
+    }
+
+    if (
+      !isFiniteNumber(basketUp12h) ||
+      basketUp12h >= SHORT_BASKET_UP_MAX
+    ) {
+      return blockedResult(
+        result,
+        `SHORT basket_up_12h >= ${SHORT_BASKET_UP_MAX}` +
+          ` (${basketUp12h == null ? 'n/a' : basketUp12h.toFixed(3)})`,
         indicators
       );
     }
