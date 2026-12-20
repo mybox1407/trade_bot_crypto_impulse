@@ -12,6 +12,7 @@ import type {
 const SHORT_VM_MIN = 5.3;
 const SHORT_GAP_MAX_SECONDS = 4_000;
 const SHORT_BTC_ER_MIN = 0.1062;
+const SHORT_BTC_ER_MAX = 0.40; // [+]
 const SHORT_BASELINE_MAX = 4_146.2349;
 const SHORT_MINUS_DI_MAX = 32.9308;
 const SHORT_BUCKETS_MIN = 32;
@@ -125,6 +126,18 @@ export function applyEntryFilters(
       return blockedResult(
         result,
         `SHORT btc_er_24h < ${SHORT_BTC_ER_MIN}`,
+        indicators
+      );
+    }
+
+    // [+] верхняя граница ER: вместе с нижней даёт диапазон 0.1062–0.40
+    if (
+      !isFiniteNumber(btcEr24h) ||
+      btcEr24h > SHORT_BTC_ER_MAX
+    ) {
+      return blockedResult(
+        result,
+        `SHORT btc_er_24h > ${SHORT_BTC_ER_MAX}`,
         indicators
       );
     }
