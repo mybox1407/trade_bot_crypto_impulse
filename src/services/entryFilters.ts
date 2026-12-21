@@ -32,8 +32,8 @@ const LONG_TREND_ATR_MIN = 1.50;
 const LONG_TREND_TRADES_MIN = 6;
 
 // SL/TP трендового лонга — как у шорта (15m ATR)
-const LONG_TREND_STOP_ATR_MULT = 3.0;
-const LONG_TREND_TAKE_PROFIT_ATR_MULT = 2.5;
+const LONG_TREND_STOP_ATR_MULT = 1.5;
+const LONG_TREND_TAKE_PROFIT_ATR_MULT = 2.0;
 
 const lastReadySignalAt =
   new Map<string, number>();
