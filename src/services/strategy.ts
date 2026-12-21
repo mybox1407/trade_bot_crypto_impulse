@@ -42,7 +42,7 @@ export const FLOW_MAX_TRADE_AGE_MS = 1_500;
 export const FLOW_EXCLUDE_LIQUIDATIONS = true;
 
 // На 1 секунде 10 сделок — слишком жёсткий фильтр.
-export const FLOW_MIN_TRADES_IN_WINDOW = 7;//5;
+export const FLOW_MIN_TRADES_IN_WINDOW = 5;
 
 // Импульс должен поддерживаться крупными сделками.
 export const FLOW_MIN_LARGE_TRADE_SHARE = 0.40;
