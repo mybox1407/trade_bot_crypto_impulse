@@ -12,14 +12,9 @@ import type {
 const SHORT_VM_MIN = 5.3;
 const SHORT_GAP_MAX_SECONDS = 4_000;
 const SHORT_BTC_ER_MIN = 0.1062;
-const SHORT_BTC_ER_MAX = 0.40; // [+]
 const SHORT_BASELINE_MAX = 4_146.2349;
 const SHORT_MINUS_DI_MAX = 32.9308;
-const SHORT_BUCKETS_MIN = 32;
-const SHORT_STOP_PCT_MAX = 3.0;
-const SHORT_LARGE_TRADE_SHARE_MIN = 0.65;
-const SHORT_BASKET_UP_MIN = 0.25;
-const SHORT_BASKET_UP_MAX = 0.80;
+const SHORT_BUCKETS_MIN = 31; // было 32 — приведено к скрипту
 
 const LONG_ATR_PCT_MIN = 1.4;
 const LONG_BASKET_UP_MIN = 0.0;
@@ -34,6 +29,10 @@ const LONG_TREND_TRADES_MIN = 6;
 // SL/TP трендового лонга — как у шорта (15m ATR)
 const LONG_TREND_STOP_ATR_MULT = 1.5;
 const LONG_TREND_TAKE_PROFIT_ATR_MULT = 2.0;
+
+// Потолок стопа для трендового лонга (оставлен отдельно,
+// т.к. используется в LONG-ветке)
+const LONG_TREND_STOP_PCT_MAX = 3.0;
 
 const lastReadySignalAt =
   new Map<string, number>();
@@ -130,17 +129,7 @@ export function applyEntryFilters(
       );
     }
 
-    // [+] верхняя граница ER: вместе с нижней даёт диапазон 0.1062–0.40
-    if (
-      !isFiniteNumber(btcEr24h) ||
-      btcEr24h > SHORT_BTC_ER_MAX
-    ) {
-      return blockedResult(
-        result,
-        `SHORT btc_er_24h > ${SHORT_BTC_ER_MAX}`,
-        indicators
-      );
-    }
+    // Убран фильтр верхней границы ER (btc_er <= 0.40)
 
     if (
       !isFiniteNumber(
@@ -181,60 +170,7 @@ export function applyEntryFilters(
       );
     }
 
-    const stopPct =
-      result.stopLossPrice != null && result.price > 0
-        ? (Math.abs(result.stopLossPrice - result.price) /
-            result.price) *
-          100
-        : null;
-
-    if (
-      !isFiniteNumber(stopPct) ||
-      stopPct > SHORT_STOP_PCT_MAX
-    ) {
-      return blockedResult(
-        result,
-        `SHORT stop_pct > ${SHORT_STOP_PCT_MAX}` +
-          ` (${stopPct == null ? 'n/a' : stopPct.toFixed(2)}%)`,
-        indicators
-      );
-    }
-
-    if (
-      !isFiniteNumber(result.indicators.largeTradeShare) ||
-      result.indicators.largeTradeShare <
-        SHORT_LARGE_TRADE_SHARE_MIN
-    ) {
-      return blockedResult(
-        result,
-        `SHORT large_trade_share < ${SHORT_LARGE_TRADE_SHARE_MIN}`,
-        indicators
-      );
-    }
-
-    if (
-      !isFiniteNumber(basketUp12h) ||
-      basketUp12h <= SHORT_BASKET_UP_MIN
-    ) {
-      return blockedResult(
-        result,
-        `SHORT basket_up_12h <= ${SHORT_BASKET_UP_MIN}` +
-          ` (${basketUp12h == null ? 'n/a' : basketUp12h.toFixed(3)})`,
-        indicators
-      );
-    }
-
-    if (
-      !isFiniteNumber(basketUp12h) ||
-      basketUp12h >= SHORT_BASKET_UP_MAX
-    ) {
-      return blockedResult(
-        result,
-        `SHORT basket_up_12h >= ${SHORT_BASKET_UP_MAX}` +
-          ` (${basketUp12h == null ? 'n/a' : basketUp12h.toFixed(3)})`,
-        indicators
-      );
-    }
+    // Убраны фильтры stop_pct, large_trade_share и basket_up (0.25–0.80)
   }
 
   // Независимая ветка трендового лонга.
@@ -301,7 +237,7 @@ export function applyEntryFilters(
         isFiniteNumber(atrAbs) &&
         atrAbs > 0 &&
         isFiniteNumber(trendStopPct) &&
-        trendStopPct <= SHORT_STOP_PCT_MAX
+        trendStopPct <= LONG_TREND_STOP_PCT_MAX
       ) {
         return {
           ...result,
@@ -317,11 +253,11 @@ export function applyEntryFilters(
 
       if (
         isFiniteNumber(trendStopPct) &&
-        trendStopPct > SHORT_STOP_PCT_MAX
+        trendStopPct > LONG_TREND_STOP_PCT_MAX
       ) {
         return blockedResult(
           result,
-          `LONG trend stop_pct > ${SHORT_STOP_PCT_MAX}` +
+          `LONG trend stop_pct > ${LONG_TREND_STOP_PCT_MAX}` +
             ` (${trendStopPct.toFixed(2)}%)`,
           indicators
         );
