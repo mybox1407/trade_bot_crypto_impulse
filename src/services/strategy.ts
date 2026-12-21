@@ -27,11 +27,11 @@ export const FLOW_MAX_CHASE_ATR = 0.30;
 
 // Конечные SL/TP в ATR по сторонам.
 // ATR по-прежнему берётся с текущего 15m таймфрейма.
-export const FLOW_SHORT_STOP_ATR_MULTIPLIER = 3.0;
-export const FLOW_SHORT_TAKE_PROFIT_ATR_MULTIPLIER = 2.5;
+export const FLOW_SHORT_STOP_ATR_MULTIPLIER = 1.5;
+export const FLOW_SHORT_TAKE_PROFIT_ATR_MULTIPLIER = 2;
 
-export const FLOW_LONG_STOP_ATR_MULTIPLIER = 1.0;
-export const FLOW_LONG_TAKE_PROFIT_ATR_MULTIPLIER = 2.0;
+export const FLOW_LONG_STOP_ATR_MULTIPLIER = 0.5;
+export const FLOW_LONG_TAKE_PROFIT_ATR_MULTIPLIER = 1.6;
 
 // Для baseline из 60 секундных корзин требуется минимум 30 активных.
 export const FLOW_MIN_BASELINE_BUCKETS = 30;
